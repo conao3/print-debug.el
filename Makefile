@@ -41,7 +41,7 @@ help:
 ##############################
 
 %.elc: %.el .cask
-	cask exec $(EMACS) -Q --batch -f batch-byte-compile $<
+	cask exec $(EMACS) -Q --batch --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $<
 
 .cask: Cask
 	cask install

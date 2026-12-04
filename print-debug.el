@@ -25,7 +25,7 @@
 
 ;; Assisted printf debugging.
 
-;; To use this pacakge, simply add below code in your init.el
+;; To use this package, add the following code to your init.el:
 
 ;;   (leaf print-debug
 ;;     :ensure t
@@ -36,17 +36,17 @@
 
 ;;; Code:
 
-(require 'cl-lib)
 (require 'format-spec)
+(require 'subr-x)
 
 (defgroup print-debug nil
   "Assisted printf debugging."
   :prefix "print-debug-"
   :group 'tools
-  :link '(url-link :tag "Github" "https://github.com/conao3/print-debug.el"))
+  :link '(url-link :tag "GitHub" "https://github.com/conao3/print-debug.el"))
 
 (defcustom print-debug-header-length 10
-  "Header length."
+  "Number of characters in the debug header."
   :group 'print-debug
   :type 'integer)
 
@@ -56,94 +56,104 @@
     (py . "print(f\"+++ %S\")")
     (js . "console.log(`+++ %S`);")
     (c . "printf(\"+++ %S\\n\");"))
-  "Print debug template alist based on file extension.
+  "Map file extension symbols to debug statement templates.
 
-The following %-sequences are supported:
-`%S' The header that changes every time
-     (Length is `print-debug-header-length'.).
-
-`%s' The char that changes every time."
+In a template, %S inserts the full header of length
+`print-debug-header-length', %s inserts a single header character,
+and %% inserts a literal percent sign."
   :group 'print-debug
-  :type 'sexp)
+  :type '(alist :key-type symbol :value-type string))
 
 (defcustom print-debug-major-mode-template
-  '((c++-mode . c)
-    (lisp-interaction-mode . el))
-  "Print debug template alist based on `major-mode'."
+  '((emacs-lisp-mode . el)
+    (lisp-interaction-mode . el)
+    (go-mode . go)
+    (python-mode . py)
+    (js-mode . js)
+    (c-mode . c)
+    (c++-mode . c))
+  "Map major mode symbols to debug templates or file extension symbols.
+Use this mapping when the file extension has no configured template.
+A mode ending in -ts-mode can also use the corresponding -mode entry."
   :group 'print-debug
-  :type 'sexp)
+  :type '(alist :key-type symbol
+                :value-type (choice (symbol :tag "File extension")
+                                    (string :tag "Template"))))
 
-
-;; functions
+(defvar print-debug-count -1
+  "Index of the most recently inserted header character.")
 
-(defvar print-debug-count -1)
+;; Keep headers safe in both printf formats and JavaScript template literals.
 (defvar print-debug-chars
-  "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!#$%&*+,-.~/:;<=>?@^_`|")
+  "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!#$&*+,-.~/:;<=>?@^_|"
+  "Characters used to generate debug headers.")
 
-(defun print-debug-incf-count()
-  "Incf `print-debug-count'."
-  (cl-incf print-debug-count)
-  (setq print-debug-count (mod print-debug-count (length print-debug-chars))))
+(defun print-debug-incf-count ()
+  "Advance `print-debug-count', cycling through `print-debug-chars'."
+  (setq print-debug-count (mod (1+ print-debug-count)
+                               (length print-debug-chars))))
 
-(defun print-debug-get-template ()
-  "Get appropriate template."
-  (or
-   (when-let (ext (and (buffer-file-name)
-                       (file-name-extension (buffer-file-name))))
-     (alist-get (intern ext) print-debug-ext-template))
+(defun print-debug-get-template (&optional prompt)
+  "Return the template for the current file extension or major mode.
+If neither matches and PROMPT is non-nil, ask for a file extension."
+  (let* ((ext (and buffer-file-name (file-name-extension buffer-file-name)))
+         (mode-name (symbol-name major-mode))
+         (mode-template
+          (or (alist-get major-mode print-debug-major-mode-template)
+              (when (string-suffix-p "-ts-mode" mode-name)
+                (alist-get (intern-soft
+                            (concat (string-remove-suffix "-ts-mode" mode-name)
+                                    "-mode"))
+                           print-debug-major-mode-template)))))
+    (or (and ext (alist-get (intern-soft ext) print-debug-ext-template))
+        (if (symbolp mode-template)
+            (alist-get mode-template print-debug-ext-template)
+          mode-template)
+        (when (and prompt print-debug-ext-template)
+          (let ((choice (completing-read
+                         "Debug template: "
+                         (mapcar (lambda (entry) (symbol-name (car entry)))
+                                 print-debug-ext-template)
+                         nil t)))
+            (alist-get (intern-soft choice) print-debug-ext-template)))
+        (user-error "No debug template for this buffer"))))
 
-   (when-let (obj (alist-get major-mode print-debug-major-mode-template))
-     (if (symbolp obj)
-         (alist-get obj print-debug-ext-template)
-       obj))
-
-   (error "Cannot find appropriate template!")))
-
-(defun print-debug-insert-1 ()
-  "Internal function of `print-debug-insert'."
-  (let ((save-excursion-bug
-         (save-excursion
-           (let ((p (point)))
-             (beginning-of-line)
-             (skip-chars-forward " " (line-end-position))
-             (equal p (point))))))
-    (save-excursion
-      (beginning-of-line)
-      (let ((indent (skip-chars-forward " " (line-end-position))))
-        (insert (format-spec
-                 (print-debug-get-template)
-                 (let ((char (elt print-debug-chars print-debug-count)))
-                   `((?S . ,(make-string print-debug-header-length char))
-                     (?s . ,(string char))))))
-        (newline)
-        (insert (make-string indent ?\s))))
-
-    (when save-excursion-bug
-      (forward-line)
-      (skip-chars-forward " " (line-end-position)))))
+(defun print-debug--format (template)
+  "Expand TEMPLATE using the current debug header."
+  (let ((char (aref print-debug-chars print-debug-count)))
+    (format-spec template
+                 `((?S . ,(make-string print-debug-header-length char))
+                   (?s . ,(string char))))))
 
 ;;;###autoload
 (defun print-debug-insert (&optional arg)
-  "Insert debug statement at current line.
-ARG is prefix argument.
-
-[Default]: Insert debug statement at current line.
-\\[universal-argument]: Reset header character into `a' and insert debug statement.
-\\[universal-argument] \\[universal-argument]: Wrap current line with debug statements."
+  "Insert a debug statement before the current line and keep point there.
+With prefix ARG of 4, reset the header sequence to its first character.
+With prefix ARG of 16, insert before and after the current line.
+Interactively, prompt for a template if the buffer has no matching one."
   (interactive "p")
-  (let (wrap)
-    (cl-case arg
-      (1 (print-debug-incf-count))
-      (4 (setq print-debug-count 0))
-      (16 (setq wrap t)))
-
-  (if (not wrap)
-      (print-debug-insert-1)
-    (print-debug-insert-1)
-    (print-debug-incf-count)
-    (save-excursion
-      (forward-line)
-      (print-debug-insert-1)))))
+  (let* ((template (print-debug-get-template (called-interactively-p 'interactive)))
+         (offset (- (point) (line-beginning-position)))
+         (indent (save-excursion
+                   (back-to-indentation)
+                   (buffer-substring-no-properties (line-beginning-position)
+                                                   (point)))))
+    (setq print-debug-count
+          (let ((print-debug-count print-debug-count))
+            (if (eq arg 4)
+                (setq print-debug-count 0)
+              (print-debug-incf-count))
+            (let ((before (print-debug--format template)))
+              (atomic-change-group
+                (when (eq arg 16)
+                  (print-debug-incf-count)
+                  (save-excursion
+                    (end-of-line)
+                    (insert "\n" indent (print-debug--format template))))
+                (beginning-of-line)
+                (insert indent before "\n")
+                (forward-char offset)))
+            print-debug-count))))
 
 (provide 'print-debug)
 
