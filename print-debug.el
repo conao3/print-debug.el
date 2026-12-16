@@ -55,7 +55,11 @@
     (go . "fmt.Printf(\"+++ %S\\n\")")
     (py . "print(f\"+++ %S\")")
     (js . "console.log(`+++ %S`);")
-    (c . "printf(\"+++ %S\\n\");"))
+    (c . "printf(\"+++ %S\\n\");")
+    (ts . "console.log(`+++ %S`);")
+    (tsx . "console.log(`+++ %S`);")
+    (sh . "printf '+++ %S\\n'")
+    (rs . "eprintln!(\"+++ %S\");"))
   "Map file extension symbols to debug statement templates.
 
 In a template, %S inserts the full header of length
@@ -71,7 +75,12 @@ and %% inserts a literal percent sign."
     (python-mode . py)
     (js-mode . js)
     (c-mode . c)
-    (c++-mode . c))
+    (c++-mode . c)
+    (typescript-mode . ts)
+    (tsx-mode . tsx)
+    (sh-mode . sh)
+    (bash-mode . sh)
+    (rust-mode . rs))
   "Map major mode symbols to debug templates or file extension symbols.
 Use this mapping when the file extension has no configured template.
 A mode ending in -ts-mode can also use the corresponding -mode entry."
@@ -83,10 +92,14 @@ A mode ending in -ts-mode can also use the corresponding -mode entry."
 (defvar print-debug-count -1
   "Index of the most recently inserted header character.")
 
-;; Keep headers safe in both printf formats and JavaScript template literals.
+;; Keep headers safe in every built-in template.
 (defvar print-debug-chars
-  "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!#$&*+,-.~/:;<=>?@^_|"
-  "Characters used to generate debug headers.")
+  "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  "Alphanumeric characters used to generate debug headers.")
+
+(defvar-local print-debug--buffer-id nil
+  "Identity used to recognize debug statements inserted in this buffer.")
+(put 'print-debug--buffer-id 'permanent-local t)
 
 (defun print-debug-incf-count ()
   "Advance `print-debug-count', cycling through `print-debug-chars'."
@@ -125,35 +138,93 @@ If neither matches and PROMPT is non-nil, ask for a file extension."
                  `((?S . ,(make-string print-debug-header-length char))
                    (?s . ,(string char))))))
 
+(defun print-debug--insert-tracked (text after)
+  "Insert TEXT, tracking whether it was inserted AFTER the current line."
+  (unless print-debug--buffer-id
+    (setq print-debug--buffer-id (list nil)))
+  (insert (propertize text
+                      'print-debug--statement
+                      (list print-debug--buffer-id text after)
+                      'rear-nonsticky '(print-debug--statement))))
+
 ;;;###autoload
 (defun print-debug-insert (&optional arg)
   "Insert a debug statement before the current line and keep point there.
 With prefix ARG of 4, reset the header sequence to its first character.
 With prefix ARG of 16, insert before and after the current line.
+Other prefix arguments insert just one statement.
 Interactively, prompt for a template if the buffer has no matching one."
-  (interactive "p")
-  (let* ((template (print-debug-get-template (called-interactively-p 'interactive)))
+  (interactive "P")
+  (let* ((prefix (prefix-numeric-value arg))
+         (template (print-debug-get-template (called-interactively-p 'interactive)))
          (offset (- (point) (line-beginning-position)))
          (indent (save-excursion
                    (back-to-indentation)
                    (buffer-substring-no-properties (line-beginning-position)
                                                    (point)))))
     (setq print-debug-count
-          (let ((print-debug-count print-debug-count))
-            (if (eq arg 4)
-                (setq print-debug-count 0)
-              (print-debug-incf-count))
-            (let ((before (print-debug--format template)))
-              (atomic-change-group
-                (when (eq arg 16)
-                  (print-debug-incf-count)
-                  (save-excursion
-                    (end-of-line)
-                    (insert "\n" indent (print-debug--format template))))
-                (beginning-of-line)
-                (insert indent before "\n")
-                (forward-char offset)))
+          (let* ((print-debug-count print-debug-count)
+                 (before
+                  (progn
+                    (if (= prefix 4)
+                        (setq print-debug-count 0)
+                      (print-debug-incf-count))
+                    (concat indent (print-debug--format template) "\n")))
+                 (after
+                  (when (= prefix 16)
+                    (print-debug-incf-count)
+                    (concat "\n" indent (print-debug--format template)))))
+            (atomic-change-group
+              (when after
+                (save-excursion
+                  (end-of-line)
+                  (print-debug--insert-tracked after t)))
+              (beginning-of-line)
+              (print-debug--insert-tracked before nil)
+              (forward-char offset))
             print-debug-count))))
+
+(defun print-debug--removable-p (start end statement)
+  "Return non-nil if START to END still contains only the tracked STATEMENT."
+  (and statement
+       (eq (nth 0 statement) print-debug--buffer-id)
+       (string= (nth 1 statement) (buffer-substring-no-properties start end))
+       ;; The other line boundary is included in the tracked text itself.
+       ;; Check the actual boundary, not a possibly narrowed one.
+       (save-restriction
+         (widen)
+         (save-excursion
+           (if (nth 2 statement)
+               (progn (goto-char end) (eolp))
+             (goto-char start) (bolp))))))
+
+;;;###autoload
+(defun print-debug-remove ()
+  "Remove unchanged debug statements inserted in the current buffer.
+Only remove statements wholly inside the accessible portion of the
+buffer.  Leave untracked or edited statements alone, even if they look
+like generated output.  Return the number of statements removed."
+  (interactive)
+  (let ((start (point-min))
+        (limit (point-max))
+        ranges)
+    (while (< start limit)
+      (let ((end (next-single-property-change
+                  start 'print-debug--statement nil limit)))
+        (when (print-debug--removable-p
+               start end (get-text-property start 'print-debug--statement))
+          (push (cons start end) ranges))
+        (setq start end)))
+    (atomic-change-group
+      (save-excursion
+        ;; Delete back to front so positions of earlier ranges stay valid.
+        (dolist (range ranges)
+          (delete-region (car range) (cdr range)))))
+    (let ((count (length ranges)))
+      (when (called-interactively-p 'interactive)
+        (message "Removed %d debug statement%s" count
+                 (if (= count 1) "" "s")))
+      count)))
 
 (provide 'print-debug)
 

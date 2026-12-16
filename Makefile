@@ -7,7 +7,13 @@ PACKAGE_NAME := print-debug
 REPO_NAME    := print-debug.el
 
 EMACS        ?= emacs
-ELS          := $(shell cask files)
+ELS          := $(PACKAGE_NAME).el
+EMACS_BATCH  := $(EMACS) -Q --batch
+
+ifneq ($(OFFLINE),1)
+EMACS_BATCH  := cask exec $(EMACS_BATCH)
+BUILD_DEPS   := .cask
+endif
 
 GIT_HOOKS    := pre-commit
 
@@ -34,14 +40,15 @@ help:
 	$(info ========)
 	$(info   - make clean    # Clean compiled files)
 	$(info )
-	$(info This Makefile required `cask`)
+	$(info Tests use Cask by default.)
+	$(info Use OFFLINE=1 with Cort and its dependencies on EMACSLOADPATH.)
 	$(info See https://github.com/$(REPO_USER)/$(REPO_NAME)#contribution)
 	$(info )
 
 ##############################
 
-%.elc: %.el .cask
-	cask exec $(EMACS) -Q --batch --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $<
+%.elc: %.el $(BUILD_DEPS)
+	$(EMACS_BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $<
 
 .cask: Cask
 	cask install
@@ -52,7 +59,7 @@ help:
 build: $(ELS:%.el=%.elc)
 
 test: build
-	cask exec $(EMACS) -Q --batch -L . -l $(PACKAGE_NAME)-tests.el -f cort-test-run
+	$(EMACS_BATCH) -L . -l $(PACKAGE_NAME)-tests.el -f cort-test-run
 
 clean:
 	rm -rf $(ELS:%.el=%.elc) .cask

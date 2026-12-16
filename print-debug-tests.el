@@ -47,7 +47,15 @@
             (c-mode . c)
             (c-ts-mode . c)
             (c++-mode . c)
-            (c++-ts-mode . c))))
+            (c++-ts-mode . c)
+            (typescript-mode . ts)
+            (typescript-ts-mode . ts)
+            (tsx-mode . tsx)
+            (tsx-ts-mode . tsx)
+            (sh-mode . sh)
+            (bash-ts-mode . sh)
+            (rust-mode . rs)
+            (rust-ts-mode . rs))))
 
 (cort-deftest print-debug-test-template-overrides
   '((:equal (let ((buffer-file-name "/tmp/example.py")
@@ -139,6 +147,155 @@
                 (list (buffer-substring-no-properties (point-min) (point-max))
                       print-debug-count)))
             '("(+ 1 2)" -1))))
+
+(cort-deftest print-debug-test-language-output
+  (mapcar (lambda (entry)
+            (let ((extension (car entry))
+                  (statement (cdr entry)))
+              `(:equal (with-temp-buffer
+                         (let ((buffer-file-name ,(concat "example." extension))
+                               (print-debug-count -1))
+                           (print-debug-insert)
+                           (buffer-string)))
+                       ,(concat statement "\n"))))
+          '(("el" . "(message \"+++ aaaaaaaaaa\")")
+            ("go" . "fmt.Printf(\"+++ aaaaaaaaaa\\n\")")
+            ("py" . "print(f\"+++ aaaaaaaaaa\")")
+            ("js" . "console.log(`+++ aaaaaaaaaa`);")
+            ("c" . "printf(\"+++ aaaaaaaaaa\\n\");")
+            ("ts" . "console.log(`+++ aaaaaaaaaa`);")
+            ("tsx" . "console.log(`+++ aaaaaaaaaa`);")
+            ("sh" . "printf '+++ aaaaaaaaaa\\n'")
+            ("rs" . "eprintln!(\"+++ aaaaaaaaaa\");"))))
+
+(cort-deftest print-debug-test-header-cycle
+  '((:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1)
+                    (print-debug-header-length 1)
+                    (headers ""))
+                (dotimes (_ 63)
+                  (print-debug-insert)
+                  (setq headers (concat headers
+                                        (string (aref print-debug-chars
+                                                      print-debug-count)))))
+                (list headers print-debug-count)))
+            '("abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZa" 0))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count 60))
+                (insert "(work)")
+                (let ((current-prefix-arg '(16)))
+                  (call-interactively #'print-debug-insert))
+                (list (buffer-string) print-debug-count)))
+            '("(message \"+++ ZZZZZZZZZZ\")\n(work)\n(message \"+++ aaaaaaaaaa\")"
+              0))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count 8))
+                (print-debug-insert '(4))
+                (print-debug-insert 0)
+                (print-debug-insert '-)
+                (list (buffer-string) print-debug-count)))
+            '("(message \"+++ aaaaaaaaaa\")\n(message \"+++ bbbbbbbbbb\")\n(message \"+++ cccccccccc\")\n"
+              2))))
+
+(cort-deftest print-debug-test-remove
+  '((:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1)
+                    (original "(work)\n(message \"+++ aaaaaaaaaa\")\n(message \"ordinary log\")\n"))
+                (insert original)
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (list (print-debug-remove) (buffer-string) print-debug-count
+                      (print-debug-remove))))
+            '(2 "(work)\n(message \"+++ aaaaaaaaaa\")\n(message \"ordinary log\")\n" 1 0))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "\t(work)")
+                (back-to-indentation)
+                (print-debug-insert 16)
+                (list (print-debug-remove) (buffer-string) (current-column))))
+            '(2 "\t(work)" 8))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert)
+                (print-debug-insert 4)
+                (list (print-debug-remove) (buffer-string))))
+            '(2 "(work)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (goto-char (point-min))
+                (insert ";; ")
+                (forward-line 2)
+                (end-of-line)
+                (insert " ; keep")
+                (list (print-debug-remove) (buffer-string))))
+            '(0 ";; (message \"+++ aaaaaaaaaa\")\n(work)\n(message \"+++ bbbbbbbbbb\") ; keep\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)")
+                (print-debug-insert 16)
+                (goto-char (point-min))
+                (search-forward "+++ a")
+                (delete-char -1)
+                (insert "x")
+                (list (print-debug-remove) (buffer-string))))
+            '(1 "(message \"+++ xaaaaaaaaa\")\n(work)"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (print-debug-insert)
+                (let ((copied (buffer-string)))
+                  (with-temp-buffer
+                    (insert copied)
+                    (list (print-debug-remove) (buffer-string))))))
+            '(0 "(message \"+++ aaaaaaaaaa\")\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (let ((narrowed
+                       (save-restriction
+                         (narrow-to-region (1+ (point-min)) (point))
+                         (print-debug-remove))))
+                  (list narrowed (print-debug-remove) (buffer-string)))))
+            '(0 2 "(work)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)")
+                (print-debug-insert 16)
+                (buffer-enable-undo)
+                (print-debug-remove)
+                (undo-boundary)
+                (undo-only)
+                (list (print-debug-remove) (buffer-string))))
+            '(2 "(work)"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)")
+                (print-debug-insert 16)
+                (put-text-property (point-min) (1+ (point-min)) 'read-only t)
+                (let ((blocked (condition-case nil
+                                   (progn (print-debug-remove) nil)
+                                 (text-read-only t))))
+                  (let ((inhibit-read-only t))
+                    (list blocked (print-debug-remove) (buffer-string))))))
+            '(t 2 "(work)"))))
 
 ;; Local Variables:
 ;; indent-tabs-mode: nil
