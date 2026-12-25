@@ -297,6 +297,79 @@
                     (list blocked (print-debug-remove) (buffer-string))))))
             '(t 2 "(work)"))))
 
+(cort-deftest print-debug-test-remove-after-nearby-edits
+  '((:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n(next)\n")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (kill-whole-line)
+                (list (print-debug-remove) (buffer-string))))
+            '(2 "(next)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n(next)\n")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (forward-line 1)
+                (print-debug-insert)
+                (list (print-debug-remove) (buffer-string))))
+            '(3 "(work)\n(next)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert)
+                (forward-line -1)
+                (end-of-line)
+                (insert "\n(new)")
+                (list (print-debug-remove) (buffer-string))))
+            '(1 "(new)\n(work)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (forward-line 1)
+                (insert "(new)\n")
+                (list (print-debug-remove) (buffer-string))))
+            '(2 "(work)\n(new)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert)
+                (forward-line -1)
+                (print-debug-insert 16)
+                (list (print-debug-remove) (buffer-string))))
+            '(3 "(work)\n"))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)")
+                (goto-char (point-min))
+                (print-debug-insert 16)
+                (kill-whole-line)
+                (list (print-debug-remove) (buffer-string))))
+            '(2 ""))
+    (:equal (with-temp-buffer
+              (let ((major-mode 'emacs-lisp-mode)
+                    (print-debug-count -1))
+                (insert "(work)\n")
+                (goto-char (point-min))
+                (print-debug-insert)
+                (let ((narrowed
+                       (save-restriction
+                         (narrow-to-region (point-min) (1- (point)))
+                         (print-debug-remove))))
+                  (list narrowed (print-debug-remove) (buffer-string)))))
+            '(0 1 "(work)\n"))))
+
 ;; Local Variables:
 ;; indent-tabs-mode: nil
 ;; End:

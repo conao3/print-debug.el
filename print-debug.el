@@ -138,13 +138,14 @@ If neither matches and PROMPT is non-nil, ask for a file extension."
                  `((?S . ,(make-string print-debug-header-length char))
                    (?s . ,(string char))))))
 
-(defun print-debug--insert-tracked (text after)
-  "Insert TEXT, tracking whether it was inserted AFTER the current line."
+(defun print-debug--insert-tracked (text)
+  "Insert the debug statement TEXT and track it for removal.
+TEXT excludes the line boundary, which edits to nearby lines can change."
   (unless print-debug--buffer-id
     (setq print-debug--buffer-id (list nil)))
   (insert (propertize text
                       'print-debug--statement
-                      (list print-debug--buffer-id text after)
+                      (list print-debug--buffer-id text)
                       'rear-nonsticky '(print-debug--statement))))
 
 ;;;###autoload
@@ -169,34 +170,48 @@ Interactively, prompt for a template if the buffer has no matching one."
                     (if (= prefix 4)
                         (setq print-debug-count 0)
                       (print-debug-incf-count))
-                    (concat indent (print-debug--format template) "\n")))
+                    (concat indent (print-debug--format template))))
                  (after
                   (when (= prefix 16)
                     (print-debug-incf-count)
-                    (concat "\n" indent (print-debug--format template)))))
+                    (concat indent (print-debug--format template)))))
             (atomic-change-group
               (when after
                 (save-excursion
                   (end-of-line)
-                  (print-debug--insert-tracked after t)))
+                  (insert "\n")
+                  (print-debug--insert-tracked after)))
               (beginning-of-line)
-              (print-debug--insert-tracked before nil)
+              (print-debug--insert-tracked before)
+              (insert "\n")
               (forward-char offset))
             print-debug-count))))
 
 (defun print-debug--removable-p (start end statement)
-  "Return non-nil if START to END still contains only the tracked STATEMENT."
+  "Return non-nil if START to END is the whole unchanged tracked STATEMENT."
   (and statement
        (eq (nth 0 statement) print-debug--buffer-id)
        (string= (nth 1 statement) (buffer-substring-no-properties start end))
-       ;; The other line boundary is included in the tracked text itself.
-       ;; Check the actual boundary, not a possibly narrowed one.
+       ;; Check the actual line boundaries, not possibly narrowed ones.
        (save-restriction
          (widen)
          (save-excursion
-           (if (nth 2 statement)
-               (progn (goto-char end) (eolp))
-             (goto-char start) (bolp))))))
+           (and (progn (goto-char start) (bolp))
+                (progn (goto-char end) (eolp)))))))
+
+(defun print-debug--delete-statement (start end)
+  "Delete the statement from START to END with one adjacent newline.
+Return non-nil on success.  Do nothing and return nil if the buffer has
+other lines but no adjacent newline is accessible."
+  (cond ((< end (point-max))
+         (delete-region start (1+ end))
+         t)
+        ((> start (point-min))
+         (delete-region (1- start) end)
+         t)
+        ((not (buffer-narrowed-p))
+         (delete-region start end)
+         t)))
 
 ;;;###autoload
 (defun print-debug-remove ()
@@ -207,6 +222,7 @@ like generated output.  Return the number of statements removed."
   (interactive)
   (let ((start (point-min))
         (limit (point-max))
+        (count 0)
         ranges)
     (while (< start limit)
       (let ((end (next-single-property-change
@@ -219,12 +235,12 @@ like generated output.  Return the number of statements removed."
       (save-excursion
         ;; Delete back to front so positions of earlier ranges stay valid.
         (dolist (range ranges)
-          (delete-region (car range) (cdr range)))))
-    (let ((count (length ranges)))
-      (when (called-interactively-p 'interactive)
-        (message "Removed %d debug statement%s" count
-                 (if (= count 1) "" "s")))
-      count)))
+          (when (print-debug--delete-statement (car range) (cdr range))
+            (setq count (1+ count))))))
+    (when (called-interactively-p 'interactive)
+      (message "Removed %d debug statement%s" count
+               (if (= count 1) "" "s")))
+    count))
 
 (provide 'print-debug)
 
