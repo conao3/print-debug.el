@@ -148,14 +148,29 @@ TEXT excludes the line boundary, which edits to nearby lines can change."
                       (list print-debug--buffer-id text)
                       'rear-nonsticky '(print-debug--statement))))
 
+(defun print-debug--check-line-accessible (wrap)
+  "Signal an error if narrowing hides the start of the current line.
+When WRAP is non-nil, also require the end of the line to be accessible."
+  (when (or (save-excursion
+              (beginning-of-line)
+              (and (bobp) (save-restriction (widen) (not (bolp)))))
+            (and wrap
+                 (save-excursion
+                   (end-of-line)
+                   (and (eobp) (save-restriction (widen) (not (eolp)))))))
+    (user-error "Narrowing hides part of the current line")))
+
 ;;;###autoload
 (defun print-debug-insert (&optional arg)
   "Insert a debug statement before the current line and keep point there.
 With prefix ARG of 4, reset the header sequence to its first character.
 With prefix ARG of 16, insert before and after the current line.
 Other prefix arguments insert just one statement.
-Interactively, prompt for a template if the buffer has no matching one."
+Interactively, prompt for a template if the buffer has no matching one.
+Signal an error if narrowing hides the start of the line, or its end
+when inserting after the line."
   (interactive "P")
+  (print-debug--check-line-accessible (= (prefix-numeric-value arg) 16))
   (let* ((prefix (prefix-numeric-value arg))
          (template (print-debug-get-template (called-interactively-p 'interactive)))
          (offset (- (point) (line-beginning-position)))

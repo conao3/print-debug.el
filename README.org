@@ -69,6 +69,8 @@ The command preserves the current line's indentation and leaves point at
 the same position in that line. One Undo removes both statements after
 a wrap. If neither the file extension nor the major mode selects a
 template, the command prompts you to choose one with minibuffer completion.
+With narrowing active, the command signals an error instead of splitting
+a line whose start, or end when wrapping, is hidden.
 
 ** Example Output
 

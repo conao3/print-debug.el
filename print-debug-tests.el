@@ -148,6 +148,35 @@
                       print-debug-count)))
             '("(+ 1 2)" -1))))
 
+;; Each entry is (START END ARG REJECTED REMOVED) for narrowing "abcdef".
+(cort-deftest print-debug-test-insert-narrowed
+  (mapcar (lambda (entry)
+            (pcase-let ((`(,start ,end ,arg ,rejected ,removed) entry))
+              `(:equal (with-temp-buffer
+                         (insert "abcdef")
+                         (narrow-to-region ,start ,end)
+                         (goto-char ,start)
+                         (let* ((major-mode 'emacs-lisp-mode)
+                                (print-debug-count 7)
+                                (rejected (condition-case nil
+                                              (progn (print-debug-insert ,arg) nil)
+                                            (user-error
+                                             (list (point) print-debug-count
+                                                   (buffer-string))))))
+                           (widen)
+                           (list rejected (print-debug-remove) (buffer-string))))
+                       '(,(and rejected
+                               (list start 7 (substring "abcdef" (1- start) (1- end))))
+                         ,removed "abcdef"))))
+          '((4 6 nil t 0)
+            (4 6 4 t 0)
+            (4 6 16 t 0)
+            (4 7 nil t 0)
+            (1 6 16 t 0)
+            (1 6 nil nil 1)
+            (1 7 nil nil 1)
+            (1 7 16 nil 2))))
+
 (cort-deftest print-debug-test-language-output
   (mapcar (lambda (entry)
             (let ((extension (car entry))
