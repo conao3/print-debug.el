@@ -1,0 +1,42 @@
+{
+  "stage": 2,
+  "audit_commit": "29c3a609e0472df538085fd32e4b7353f6293b0c",
+  "base": "df9098e90df2f91e6f2b4cced657fcfa226a223e",
+  "environment": "Debian 13, Emacs 30.1 -Q --batch, source loaded directly",
+  "findings": [
+    {
+      "id": "F1",
+      "status": "survived",
+      "location": "print-debug.el:161-200",
+      "evidence": "Narrow abcdef to [4,6). Ordinary insertion and prefix 16 both split the physical line and leave cleanup count 0 after widening. With [1,6), prefix 16 leaves the second form attached to f. Full-line controls restore abcdef.",
+      "recommendation": "Reject inaccessible physical insertion boundaries before changing text or count. Check the end only for wrapping."
+    },
+    {
+      "id": "F2",
+      "status": "disproved",
+      "location": "print-debug.el:141-149,190-200,218-222",
+      "evidence": "Yank preserves tracking and cleanup removes both unchanged owned lines. A property-free copy survives. A moved line remains removable. README.org:95-103 and the command protect edited or untracked lines and specify no exemption for tracked duplicates."
+    },
+    {
+      "id": "F3",
+      "status": "disproved",
+      "location": "Makefile:7,45",
+      "evidence": "make help REPO_NAME=probe changes the contribution URL from conao3/print-debug.el to conao3/probe."
+    }
+  ],
+  "leads": [
+    {
+      "id": "10wh",
+      "status": "vetoed",
+      "evidence": "With two adjacent statements narrowed to [1,54), baseline removes one. The proposed combined deletion returns nil and removes neither. The reported 2.070x dense result cannot justify changed behavior."
+    },
+    {
+      "id": "CI",
+      "status": "disproved",
+      "evidence": "No deterministic saving. Canceling obsolete PR jobs saves zero for completed or nonoverlapping runs. Local build times do not measure hosted overlap, timeout or caching benefits."
+    }
+  ],
+  "counts": {"survived": 1, "disproved": 3, "vetoed": 1},
+  "victim_sleeps": [],
+  "workflow_actions_lock_needed": false
+}
