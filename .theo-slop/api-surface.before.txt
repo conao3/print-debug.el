@@ -1,0 +1,12 @@
+print-debug.el at df9098e90df2f91e6f2b4cced657fcfa226a223e
+feature print-debug
+defgroup print-debug
+autoload command (print-debug-insert &optional arg) interactive P
+autoload command (print-debug-remove) returns removed count
+function (print-debug-get-template &optional prompt)
+function (print-debug-incf-count)
+defcustom print-debug-header-length integer 10
+defcustom print-debug-ext-template symbol to string alist (el go py js c ts tsx sh rs)
+defcustom print-debug-major-mode-template symbol to symbol or string alist
+defvar print-debug-count -1
+defvar print-debug-chars "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"

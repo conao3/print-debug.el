@@ -1,0 +1,36 @@
+{
+  "base": "df9098e90df2f91e6f2b4cced657fcfa226a223e",
+  "environment": "Codex Cloud Debian 13 x86_64, Emacs 30.1, EMACSLOADPATH includes Cort and ansi",
+  "cort": "8c32160e9462d5214a5c2b9526a1b1c6bed13985",
+  "ansi": "584be727097c9e34638d8c6161560de60202fb18",
+  "command": "make -B test OFFLINE=1",
+  "timing": "perf_counter_ns around make including forced byte compilation, dependencies staged, warm filesystem",
+  "wall_ms": [
+    327.429,
+    355.273,
+    392.135,
+    465.278,
+    352.191,
+    395.916,
+    433.322,
+    396.595,
+    391.467,
+    399.496
+  ],
+  "median_ms": 394.0255,
+  "passed_per_run": 58,
+  "failed_runs": 0,
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "observed_flakes": 0
+}

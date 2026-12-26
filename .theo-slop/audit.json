@@ -1,0 +1,37 @@
+{
+  "stage": 1,
+  "base": "df9098e90df2f91e6f2b4cced657fcfa226a223e",
+  "findings": [
+    {
+      "id": "F1",
+      "category": "bug",
+      "location": "print-debug.el:161-187,190-200",
+      "title": "Narrowing can split a source line",
+      "evidence": "In a fresh Emacs Lisp buffer insert abcdef, narrow to [4,6), run print-debug-insert, widen and run print-debug-remove. The result starts with abc immediately followed by the message form, then a newline and def. Removal returns 0. Insertion uses the accessible beginning of line while removal checks the physical boundary.",
+      "check": "Verify that insertion rejects a partial line or preserves the original physical line and allows cleanup."
+    },
+    {
+      "id": "F2",
+      "category": "potential bug",
+      "location": "print-debug.el:141-149,190-200",
+      "title": "Cleanup also deletes same-buffer copies",
+      "evidence": "In an empty Emacs Lisp buffer run print-debug-insert, copy the entire buffer with kill-ring-save and yank at point-max. Removal returns 2 and leaves an empty buffer. Both lines share the buffer identity. The cross-buffer case at print-debug-tests.el:255-263 does not exercise this.",
+      "check": "Confirm whether an intentional duplicate should survive under the documented promise to remove only lines inserted by the command."
+    },
+    {
+      "id": "F3",
+      "category": "unused build variable",
+      "location": "Makefile:7",
+      "title": "REPO_NAME has no consumer",
+      "evidence": "The help URL uses REPO_USER and PACKAGE_NAME. No target or hook references REPO_NAME.",
+      "check": "Check external Makefile consumers before removal."
+    }
+  ],
+  "empty_categories": [
+    "unfailable tests",
+    "redundant wrappers",
+    "repetitive comments",
+    "duplicate logic",
+    "fixed sleeps"
+  ]
+}
