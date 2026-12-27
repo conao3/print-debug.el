@@ -1,180 +1,71 @@
 #+author: conao3
-
 #+html: <p align="center"><img src="docs/assets/banner.png" alt="print-debug.el: Assisted printf debugging" width="880"></p>
-
 #+html: <p align="center"><strong>Assisted printf debugging</strong></p>
-
 #+html: <p align="center"><a href="https://github.com/conao3/print-debug.el/actions/workflows/test.yml"><img src="https://github.com/conao3/print-debug.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/print-debug.el"><img src="https://img.shields.io/static/v1?label=elispore&message=print-debug.el&color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/print-debug.el" alt="License"></a> <a href="print-debug.el"><img src="https://img.shields.io/badge/Emacs-26.1%2B-7F5AB6" alt="Emacs 26.1+"></a> <a href="https://github.com/conao3/print-debug.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/print-debug.el?style=flat" alt="GitHub stars"></a></p>
-
 #+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#configuration">Configuration</a> | <a href="#license">License</a></p>
-
 #+html: <h1>print-debug.el</h1>
 
-Assisted printf debugging for Emacs. Insert debug print statements instantly with unique, trackable headers across multiple programming languages.
-
-Inspired by [[https://github.com/sentriz/vim-print-debug][vim-print-debug]].
-
-* Overview
-
-When debugging, sometimes a quick print statement is all you need. print-debug.el makes this effortless by:
-
-- Inserting language-appropriate print statements with a single keybinding
-- Generating visible headers so you can identify statements in the output
-- Cleaning up unchanged statements from the current buffer without guessing from their text
-- Supporting Emacs Lisp, Go, Python, JavaScript, C, TypeScript, TSX, shell scripts, and Rust
+Typing temporary printf-style debug lines by hand slows down debugging, produces indistinguishable log messages, and leaves stray statements behind in source files.
+Inspired by =vim-print-debug=, =print-debug.el= inserts language-appropriate print statements with unique per-buffer markers and deletes them cleanly when you finish.
 
 * Installation
 
-Requires Emacs 26.1 or later.
+Requires Emacs 26.1+.
+=print-debug= is distributed from GitHub.
 
-** Using leaf
+Install with =package-vc-install= (Emacs 29+):
+
+#+begin_src emacs-lisp
+(package-vc-install "https://github.com/conao3/print-debug.el")
+#+end_src
+
+Or configure with =leaf= using =:vc=:
 
 #+begin_src emacs-lisp
 (leaf print-debug
-  :ensure t
+  :vc (:url "https://github.com/conao3/print-debug.el")
   :bind (("s-j" . print-debug-insert)))
-#+end_src
-
-** Using use-package
-
-#+begin_src emacs-lisp
-(use-package print-debug
-  :ensure t
-  :bind (("s-j" . print-debug-insert)))
-#+end_src
-
-** Manual Installation
-
-Clone this repository and add it to your load-path:
-
-#+begin_src emacs-lisp
-(add-to-list 'load-path "/path/to/print-debug.el")
-(require 'print-debug)
-(global-set-key (kbd "s-j") #'print-debug-insert)
 #+end_src
 
 * Usage
 
-| Keybinding    | Description                                          |
-|---------------+------------------------------------------------------|
-| =s-j=         | Insert a debug statement at the current line         |
-| =C-u s-j=     | Reset the header character to 'a' and insert         |
-| =C-u C-u s-j= | Wrap the current line with two debug statements      |
+Call =print-debug-insert= (for example via =s-j=) to insert a print statement at point with a unique repeating header tracked per buffer:
 
-Each inserted statement advances the header through =a-z=, =0-9=, and =A-Z=.
-Wrapping uses two successive headers. Prefixes other than =C-u= and
-=C-u C-u= insert a single statement and advance the sequence normally.
-
-The command preserves the current line's indentation and leaves point at
-the same position in that line. One Undo removes both statements after
-a wrap. If neither the file extension nor the major mode selects a
-template, the command prompts you to choose one with minibuffer completion.
-With narrowing active, the command signals an error instead of splitting
-a line whose start, or end when wrapping, is hidden.
-
-** Example Output
-
-In an Emacs Lisp buffer, successive calls to =print-debug-insert= produce:
-
-#+begin_src emacs-lisp
-(message "+++ aaaaaaaaaa")
-(message "+++ bbbbbbbbbb")
-(message "+++ cccccccccc")
+#+begin_src text
++++ aaaaaaaaaa
++++ bbbbbbbbbb
++++ cccccccccc
 #+end_src
 
-In a Python file:
+** Commands and behavior
 
-#+begin_src python
-print(f"+++ aaaaaaaaaa")
-print(f"+++ bbbbbbbbbb")
-#+end_src
-
-Go and C templates assume =fmt= is imported and =<stdio.h>= is included,
-respectively. The Rust template writes to standard error via =eprintln!=.
-
-** Removing Debug Statements
-
-Run =M-x print-debug-remove= to remove unchanged statements inserted by
-=print-debug-insert= in the current buffer. This preserves regular logging,
-including manually written lines that look exactly like generated output.
-Edited statements are left alone. With narrowing active, only complete
-statements in the accessible portion are removed. One Undo restores the
-removed statements.
-
-Tracking survives saving but is not written to disk. Statements from an
-earlier buffer visit or before a revert must be removed manually.
+- =M-x print-debug-insert=: Insert a language-appropriate print statement at point using the next marker letter for the current buffer.
+- =C-u C-u M-x print-debug-insert=: Wrap an expression in a debug print statement with undo-safe edits.
+- =M-x print-debug-remove=: Remove unchanged generated print statements from the current buffer.
+- Narrowing guard: Signals an error when the buffer is narrowed so hidden lines remain intact.
 
 * Configuration
 
-** Customizing Templates
+Customize the generated headers and language templates with these variables:
 
-You can override a print statement format without replacing the other
-file extension defaults:
+- =print-debug-header-length= (default =10=): Number of repeated characters in each generated header.
+- =print-debug-ext-template=: Alist mapping file extensions to template strings.
+- =print-debug-major-mode-template=: Alist mapping major modes to template strings.
 
-#+begin_src emacs-lisp
-(setq print-debug-ext-template (copy-alist print-debug-ext-template))
-(setf (alist-get 'py print-debug-ext-template)
-      "print(\"DEBUG: %S\")")
-#+end_src
+Template placeholders:
 
-Format specifiers:
-- =%S= - Full header string (length controlled by =print-debug-header-length=)
-- =%s= - Single character
-- =%%= - Literal percent sign
+- =%S=: Escaped marker string.
+- =%s=: Raw marker string.
+- =%%=: Literal =%= character.
 
-** Header Length
-
-Adjust the length of the debug header:
+Example custom template configuration:
 
 #+begin_src emacs-lisp
-(setq print-debug-header-length 10)  ; default
+(setq print-debug-header-length 8)
+(add-to-list 'print-debug-major-mode-template
+             '(python-mode . "print(\"%s\")"))
 #+end_src
-
-** Major Mode Mapping
-
-When the file extension has no template, the command checks the major
-mode. The defaults cover the modes for the supported languages, including
-C++ and built-in tree-sitter modes where available. Add a custom mode by
-mapping it to a file extension symbol or a template string:
-
-#+begin_src emacs-lisp
-(add-to-list 'print-debug-major-mode-template '(my-python-mode . py))
-#+end_src
-
-* Contributing
-
-Contributions are welcome. Please feel free to submit issues and pull requests.
-
-** Running Tests
-
-1. Install [[https://github.com/cask/cask][Cask]]:
-
-   #+begin_src shell
-   brew install cask
-   #+end_src
-
-   Or install manually:
-
-   #+begin_src shell
-   git clone https://github.com/cask/cask ~/.cask
-   export PATH="$HOME/.cask/bin:$PATH"
-   #+end_src
-
-2. Run the test suite:
-
-   #+begin_src shell
-   make test
-   #+end_src
-
-   If Cort and its dependencies are already available locally, set
-   =EMACSLOADPATH= to their directories (with a trailing colon for the
-   built-in load path) and run =make test OFFLINE=1=. This skips Cask
-   and does not fetch packages.
 
 * License
 
-GPLv3. See [[https://github.com/conao3/print-debug.el/blob/master/LICENSE][LICENSE]] for details.
-
-* Author
-
-Naoya Yamashita ([[https://github.com/conao3][conao3]])
+Licensed under the GNU General Public License v3.0. See [[file:LICENSE][LICENSE]] for details.
